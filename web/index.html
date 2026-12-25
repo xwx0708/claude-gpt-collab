@@ -1,0 +1,1037 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude-GPT 协作台</title>
+<link rel="icon" href="/assets/app.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* shadcn/ui "neutral" tokens; Claude and GPT keep their brand colours for identity only */
+:root {
+  --background: #ffffff; --foreground: #0a0a0a;
+  --sidebar: #fafafa; --sidebar-accent: #f0f0f0;
+  --card: #ffffff; --muted: #f5f5f5; --muted-foreground: #737373;
+  --border: #e5e5e5; --input: #e5e5e5; --ring: #a3a3a3;
+  --primary: #171717; --primary-foreground: #fafafa;
+  --claude: #c96442; --gpt: #10a37f; --user: #2563eb;
+  --good: #16a34a; --bad: #dc2626; --warn: #ca8a04;
+  --radius: 10px;
+  --shadow: 0 1px 2px rgba(0,0,0,.05);
+  --sans: "Geist", "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --mono: "Geist Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #0a0a0a; --foreground: #fafafa; --sidebar: #0a0a0a; --sidebar-accent: #1c1c1c;
+    --card: #141414; --muted: #1f1f1f; --muted-foreground: #a1a1a1;
+    --border: rgba(255,255,255,.1); --input: rgba(255,255,255,.15); --ring: #737373;
+    --primary: #e5e5e5; --primary-foreground: #171717;
+    --claude: #e08a6a; --gpt: #34c79e; --user: #60a5fa; --good: #4ade80; --bad: #f87171; --warn: #facc15;
+    --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --background: #0a0a0a; --foreground: #fafafa; --sidebar: #0a0a0a; --sidebar-accent: #1c1c1c;
+  --card: #141414; --muted: #1f1f1f; --muted-foreground: #a1a1a1;
+  --border: rgba(255,255,255,.1); --input: rgba(255,255,255,.15); --ring: #737373;
+  --primary: #e5e5e5; --primary-foreground: #171717;
+  --claude: #e08a6a; --gpt: #34c79e; --user: #60a5fa; --good: #4ade80; --bad: #f87171; --warn: #facc15;
+  --shadow: none; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+.scrim { display: none; }
+body { background: var(--sidebar); color: var(--foreground); font: 14px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+button, select, textarea, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.muted { color: var(--muted-foreground); }
+
+/* ---------- shell: inset sidebar layout ---------- */
+.shell { display: grid; grid-template-columns: 256px 1fr; height: 100vh; transition: grid-template-columns .2s; }
+.shell.collapsed { grid-template-columns: 0 1fr; }
+.sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 8px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 8px; font-weight: 600; font-size: 15px; }
+.brand-icon { width: 28px; height: 28px; border-radius: 7px; flex: none; }
+.mark { width: 28px; height: 28px; border-radius: 8px; background: var(--primary); position: relative; flex: none; }
+.mark::before, .mark::after { content: ""; position: absolute; top: 9px; width: 10px; height: 10px; border-radius: 50%; }
+.mark::before { left: 5px; background: var(--claude); } .mark::after { right: 5px; background: var(--gpt); }
+.group-label { font-size: 12px; color: var(--muted-foreground); padding: 14px 8px 6px; font-weight: 500; }
+.nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.nav-item { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; border: 0; background: none;
+  border-radius: 8px; padding: 7px 8px; cursor: pointer; }
+.nav-item:hover { background: var(--sidebar-accent); }
+.nav-item[aria-current="true"] { background: var(--sidebar-accent); font-weight: 500; }
+.nav-item .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 7px; flex: none; background: var(--muted-foreground); opacity: .5; }
+.nav-item .dot.live { background: var(--gpt); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--gpt) 25%, transparent); }
+.nav-item .dot.paused { background: var(--warn); opacity: 1; }
+.nav-item .dot.active { background: var(--foreground); opacity: .8; }
+.nav-item .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item .m { display: block; font-size: 12px; color: var(--muted-foreground); font-weight: 400; }
+.nav-item > span:last-child { min-width: 0; }
+.side-foot { border-top: 1px solid var(--border); padding: 8px 4px 2px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.conn { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.conn i { width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
+.conn.off i { background: var(--bad); }
+
+.inset { margin: 8px 8px 8px 0; background: var(--background); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: var(--shadow); display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; overflow: hidden; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+.chat { display: grid; grid-template-rows: 1fr auto; min-height: 0; min-width: 0; }
+.shell.collapsed .inset { margin-left: 8px; }
+
+/* ---------- header ---------- */
+.header { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--border); min-width: 0; }
+.sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; flex: none; }
+.crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font-size: 14px; }
+.crumbs .muted { flex: none; }
+.crumbs .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; font-size: 14px; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+  border-radius: 8px; border: 1px solid var(--input); background: var(--background); cursor: pointer; font-size: 13px; font-weight: 500;
+  box-shadow: var(--shadow); white-space: nowrap; }
+.btn:hover { background: var(--muted); }
+.btn.ghost { border-color: transparent; box-shadow: none; background: none; }
+.btn.ghost:hover { background: var(--muted); }
+.btn.icon { width: 32px; padding: 0; }
+.btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.btn.primary:hover { opacity: .9; background: var(--primary); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn[aria-pressed="true"] { background: var(--muted); }
+
+.badge { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.badge .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge.gpt { color: var(--gpt); } .badge.claude { color: var(--claude); } .badge.warn { color: var(--warn); }
+.badge.good { color: var(--good); } .badge.bad { color: var(--bad); }
+.badge.pulse .d { animation: pulse 1.4s infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+
+/* ---------- details panel: section cards stacked on the right, collapsible ---------- */
+.details { width: 296px; border-left: 1px solid var(--border); overflow: hidden; transition: width .2s; min-height: 0; }
+.workspace.details-off .details { width: 0; border-left-width: 0; }
+.cards { width: 296px; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+.details-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 500; padding: 2px 2px 0 4px; }
+.card { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; min-width: 0;
+  background: linear-gradient(to top, var(--muted), var(--card) 70%); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px; }
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted-foreground); }
+.card-top .who { display: inline-flex; align-items: center; gap: 8px; color: var(--foreground); font-weight: 500; }
+.card-value { font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-foot { font-size: 12.5px; color: var(--muted-foreground); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.select { appearance: none; height: 32px; border: 1px solid var(--input); border-radius: 8px; background: var(--background)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;
+  padding: 0 28px 0 10px; font-size: 13px; font-weight: 500; min-width: 0; width: 100%; cursor: pointer; box-shadow: var(--shadow); }
+.select-row { display: flex; gap: 6px; margin-top: 2px; }
+.select-row .select:last-child:not(:first-of-type) { width: 92px; flex: none; }
+.select-row .role { flex: none; width: 30px; align-self: center; font-size: 12px; color: var(--muted-foreground); }
+.side-search { padding: 0 4px 8px; }
+.side-search .input { width: 100%; height: 30px; box-shadow: none; }
+.archived > summary { list-style: none; cursor: pointer; font-size: 12px; color: var(--muted-foreground); padding: 12px 8px 6px; font-weight: 500; }
+.archived > summary::-webkit-details-marker { display: none; }
+.archived .nav-item { opacity: .7; }
+.nav-item .rename { width: 100%; height: 26px; font-size: 14px; box-shadow: none; padding: 0 6px; }
+.nav-item .new { margin-left: 6px; height: 18px; padding: 0 6px; font-size: 11px; color: var(--user); vertical-align: 1px; }
+
+/* ---------- conversation ---------- */
+.stream-wrap { position: relative; min-height: 0; display: grid; }
+.stream { overflow-y: auto; padding: 20px 16px 32px; }
+.thread { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.msg { display: flex; gap: 10px; align-items: flex-start; max-width: 82%; min-width: 0; }
+.msg.gpt { flex-direction: row-reverse; align-self: flex-end; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 12px; font-weight: 600; color: #fff; }
+.avatar.claude { background: var(--claude); } .avatar.gpt { background: var(--gpt); } .avatar.user { background: var(--user); }
+.msg-body { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.msg.gpt .msg-body { align-items: flex-end; }
+.meta { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--muted-foreground); }
+.meta b { color: var(--foreground); font-weight: 500; font-size: 13px; }
+.bubble { border-radius: 12px; padding: 10px 14px; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.claude .bubble { background: var(--muted); border-top-left-radius: 4px; }
+.gpt .bubble { background: var(--card); border: 1px solid var(--border); border-top-right-radius: 4px; box-shadow: var(--shadow); }
+.user .bubble { background: var(--primary); color: var(--primary-foreground); border-top-left-radius: 4px; }
+.user .bubble code { background: rgba(127,127,127,.25); }
+
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md p { margin: .45em 0; } .md ul, .md ol { margin: .4em 0; padding-left: 1.3em; }
+.md h4 { font-size: 14px; font-weight: 600; margin: .8em 0 .3em; }
+.md code { font: 12.5px var(--mono); background: var(--background); border: 1px solid var(--border); padding: 0 4px; border-radius: 5px; }
+.claude .md code { background: var(--background); }
+.md pre, pre.block { font: 12.5px/1.55 var(--mono); background: var(--background); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 12px; overflow-x: auto; margin: .5em 0; white-space: pre; text-align: left; }
+.md pre code { border: 0; padding: 0; background: none; }
+.ic { background: color-mix(in srgb, var(--muted-foreground) 14%, transparent); padding: 0 5px; border-radius: 5px; font-weight: 500; }
+.code-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground);
+  border: 1px dashed var(--border); border-radius: 999px; padding: 2px 10px; }
+.md a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+/* activity: tools, file changes, notes, verification */
+.activity { align-self: flex-start; max-width: 82%; margin-left: 40px; min-width: 0; }
+.activity.gpt { align-self: flex-end; margin: 0 40px 0 0; }
+.tool { border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: 12.5px; min-width: 0; max-width: 100%; }
+.tool > summary { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; list-style: none; color: var(--muted-foreground); min-width: 0; }
+.tool > summary::-webkit-details-marker { display: none; }
+.tool > summary code { font: 12px var(--mono); color: var(--foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tool > summary .chev { margin-left: auto; transition: transform .15s; }
+.tool[open] > summary .chev { transform: rotate(90deg); }
+.tool pre.block { margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+.tool .ok { color: var(--good); } .tool .fail { color: var(--bad); }
+.inline-note { font-size: 13px; color: var(--muted-foreground); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.inline-note code { font: 12px var(--mono); color: var(--foreground); }
+
+/* decision: separator with a label */
+.decision { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin: 10px 0 2px; }
+.decision::before, .decision::after { content: ""; height: 1px; background: var(--border); }
+.decision .badge { height: 26px; padding: 0 12px; font-size: 12.5px; background: var(--background); }
+.decision-reason { text-align: center; font-size: 13px; color: var(--muted-foreground); max-width: 620px; margin: -4px auto 4px; }
+
+.system { align-self: center; font-size: 12.5px; color: var(--muted-foreground); text-align: center; max-width: 90%; }
+.alert { align-self: center; width: min(640px, 100%); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+  display: flex; gap: 10px; align-items: flex-start; font-size: 13px; background: var(--card); }
+.alert.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.alert.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.alert div { color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.alert svg { margin-top: 2px; }
+
+.panel { align-self: stretch; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); min-width: 0; }
+.panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 500; font-size: 13.5px; min-width: 0; flex-wrap: wrap; }
+.panel-head .muted { font-weight: 400; font-size: 12px; }
+.panel-body { padding: 12px 14px; min-width: 0; }
+.panel-body pre.block { margin: 0; }
+.more { margin-top: 8px; font-size: 13px; }
+.more > summary { cursor: pointer; color: var(--muted-foreground); }
+.more pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; font: 12px/1.55 var(--mono); }
+.diff .add { color: var(--good); } .diff .del { color: var(--bad); } .diff .hunk { color: var(--user); }
+
+/* question cards and the review checklist */
+.ask { border-color: color-mix(in srgb, var(--claude) 45%, var(--border)); }
+.ask .panel-head svg { color: var(--claude); }
+.ask.answered { border-color: var(--border); }
+.ask.answered .panel-head svg { color: var(--good); }
+.ask-opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ask-opts .btn { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; }
+.ask-opts .btn.chosen { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); opacity: 1; }
+.ask-other { display: flex; gap: 8px; margin-top: 8px; }
+.ask.answered .ask-other { display: none; }
+.input { flex: 1; min-width: 0; height: 32px; border: 1px solid var(--input); border-radius: 8px; background: var(--background);
+  padding: 0 10px; font-size: 13px; box-shadow: var(--shadow); }
+.input:focus { outline: none; border-color: var(--ring); }
+.ask-done { margin-top: 8px; font-size: 13px; color: var(--muted-foreground); }
+.f-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.finding { padding: 10px 0; border-top: 1px solid var(--border); min-width: 0; }
+.finding:first-child { border-top: 0; padding-top: 0; }
+.finding:last-child { padding-bottom: 0; }
+.f-top { display: flex; align-items: flex-start; gap: 8px; }
+.f-top .badge { flex: none; }
+.f-title { flex: 1; min-width: 0; font-weight: 500; }
+.f-where { font-size: 12px; color: var(--muted-foreground); margin-top: 2px; overflow-wrap: anywhere; }
+.f-note { font-size: 13px; margin-top: 4px; color: var(--muted-foreground); }
+.finding .more p { margin: .3em 0; font-size: 13px; }
+
+.typing { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted-foreground); }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--gpt); animation: pulse 1.2s infinite; }
+.dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
+@media (prefers-reduced-motion: reduce) { .dots i, .badge.pulse .d { animation: none; } .shell, .details { transition: none; } }
+
+.empty { max-width: 420px; margin: 14vh auto 0; text-align: center; }
+.empty .mark { margin: 0 auto 14px; width: 40px; height: 40px; border-radius: 12px; }
+.empty .mark::before, .empty .mark::after { top: 13px; width: 14px; height: 14px; }
+.empty .mark::before { left: 7px; } .empty .mark::after { right: 7px; }
+.empty h2 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
+.newpill { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 2; }
+
+/* ---------- composer ---------- */
+.composer { padding: 12px 16px 14px; }
+.prompt { max-width: 900px; margin: 0 auto; border: 1px solid var(--input); border-radius: 14px; background: var(--background); box-shadow: var(--shadow); }
+.prompt:focus-within { border-color: var(--ring); }
+.prompt textarea { display: block; width: 100%; border: 0; outline: 0; resize: none; background: none; padding: 12px 14px 4px;
+  min-height: 46px; max-height: 160px; overflow-y: hidden; }
+.prompt-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 8px 14px; }
+.prompt-bar .hint { font-size: 12px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+/* ---------- shadcn extras: scrollbars, context menu, tooltip, toast, kbd, skeleton ---------- */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent) transparent; }
+.kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--muted); font: 500 11px var(--sans); color: var(--muted-foreground); }
+.ctx { position: fixed; z-index: 50; min-width: 208px; padding: 4px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card); box-shadow: 0 10px 30px -10px rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.08); animation: pop .12s ease-out; }
+.ctx button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; border-radius: 6px; padding: 6px 8px;
+  font-size: 13px; cursor: pointer; text-align: left; }
+.ctx button:hover, .ctx button:focus-visible { background: var(--muted); outline: none; }
+.ctx button:disabled { opacity: .45; cursor: default; background: none; }
+.ctx button .kbd { margin-left: auto; }
+.ctx hr { border: 0; height: 1px; background: var(--border); margin: 4px -4px; }
+@keyframes pop { from { opacity: 0; transform: scale(.96); } }
+[data-tip] { position: relative; }
+[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  background: var(--primary); color: var(--primary-foreground); font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 6px;
+  white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 30; }
+[data-tip]:hover::after { opacity: 1; transition-delay: .45s; }
+.side-foot [data-tip]::after, .prompt-bar [data-tip]::after { top: auto; bottom: calc(100% + 6px); }
+#detailsBtn::after, .details-head [data-tip]::after { left: auto; right: 0; transform: none; }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
+.toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card); box-shadow: 0 10px 30px -12px rgba(0,0,0,.35); font-size: 13px; animation: toastIn .25s cubic-bezier(.2,.8,.2,1); pointer-events: auto; }
+.toast.out { animation: toastOut .2s ease-in forwards; }
+.toast svg { margin-top: 2px; } .toast.good svg { color: var(--good); } .toast.warn svg { color: var(--warn); } .toast.bad svg { color: var(--bad); }
+@keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+@keyframes toastOut { to { opacity: 0; transform: translateX(24px); } }
+.skeleton { background: linear-gradient(90deg, var(--muted) 0%, color-mix(in srgb, var(--muted) 40%, var(--background)) 50%, var(--muted) 100%);
+  background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 10px; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.sk-row { display: flex; gap: 10px; align-items: flex-start; }
+.sk-row.r { flex-direction: row-reverse; }
+
+/* ---------- Aceternity-style: spotlight cards, grid hero ---------- */
+.card { position: relative; overflow: hidden; }
+.card::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--foreground) 7%, transparent), transparent 70%); }
+.card:hover::before { opacity: 1; }
+.card > * { position: relative; }
+.hero { position: relative; margin: 6vh auto 0; max-width: 560px; padding: 56px 24px; text-align: center; border-radius: 16px; overflow: hidden; }
+.hero::before { content: ""; position: absolute; inset: 0; z-index: 0;
+  background-image: radial-gradient(color-mix(in srgb, var(--muted-foreground) 45%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px; -webkit-mask-image: radial-gradient(ellipse at center, #000 20%, transparent 70%); mask-image: radial-gradient(ellipse at center, #000 20%, transparent 70%); }
+.hero::after { content: ""; position: absolute; width: 420px; height: 420px; left: 50%; top: -220px; transform: translateX(-50%); z-index: 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--claude) 22%, transparent), transparent),
+              radial-gradient(closest-side, color-mix(in srgb, var(--gpt) 18%, transparent), transparent);
+  background-position: -90px 0, 90px 40px; background-repeat: no-repeat; filter: blur(8px); animation: drift 12s ease-in-out infinite alternate; }
+@keyframes drift { to { transform: translateX(-50%) translateY(30px) rotate(8deg); } }
+.hero > * { position: relative; z-index: 1; }
+.hero .logo { width: 56px; height: 56px; margin: 0 auto 18px; display: block; }
+.hero h2 { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 10px; line-height: 1.25; }
+.hero p { margin: 0 auto; max-width: 400px; color: var(--muted-foreground); }
+.hero .steps { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+
+/* ---------- React Bits-style: blur-in text, shiny text ---------- */
+.enter { animation: blurIn .55s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes blurIn { from { opacity: 0; filter: blur(8px); transform: translateY(8px); } }
+.shiny { background: linear-gradient(110deg, currentColor 35%, color-mix(in srgb, currentColor 30%, var(--background)) 50%, currentColor 65%);
+  background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shine 2.2s linear infinite; }
+@keyframes shine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .enter, .ctx, .toast, .toast.out, .hero::after, .shiny, .skeleton { animation: none !important; }
+  .shiny { -webkit-text-fill-color: currentColor; }
+}
+
+/* ---------- responsive ---------- */
+@media (max-width: 760px) {
+  .shell, .shell.collapsed { grid-template-columns: 1fr; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: 272px; z-index: 20; background: var(--sidebar); border-right: 1px solid var(--border);
+    transform: translateX(-100%); transition: transform .2s; }
+  .shell.drawer .sidebar { transform: none; }
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 10; display: none; }
+  .shell.drawer .scrim { display: block; }
+  .inset, .shell.collapsed .inset { margin: 0; border-radius: 0; border: 0; height: 100vh; }
+  .header { padding: 0 12px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .details, .workspace.details-off .details { position: fixed; inset: 0 0 0 auto; width: 296px; z-index: 20; background: var(--background);
+    border-left: 1px solid var(--border); transform: translateX(100%); transition: transform .2s; }
+  .shell.details-drawer .details { transform: none; }
+  .shell.details-drawer .scrim { display: block; }
+  .stream { padding: 16px 12px 24px; }
+  .msg, .activity { max-width: 100%; }
+  .composer { padding: 10px 12px 12px; }
+  .hide-sm { display: none; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 12v6"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9V3z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.6 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.6 1.5"/><path d="M18 18a4 4 0 0 0 2-7.46"/><path d="M6 18a4 4 0 0 1-2-7.46"/><path d="M6 18a3 3 0 1 0 6 0 3 3 0 1 0 6 0"/></symbol>
+</svg>
+<div class="shell" id="shell">
+  <aside class="sidebar" aria-label="协作会话">
+    <div class="brand"><img class="brand-icon" src="/assets/app.png" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'mark'}))">Claude-GPT 协作台</div>
+    <div class="group-label">会话</div>
+    <div class="side-search"><input class="input" id="search" type="search" placeholder="搜索会话" aria-label="搜索会话"></div>
+    <nav class="nav" id="sessions"></nav>
+    <div class="side-foot">
+      <span class="conn" id="conn"><i></i><span>已连接</span></span>
+      <button class="btn ghost icon" id="themeBtn" aria-label="切换深浅色" data-tip="切换深浅色"><svg class="i"><use href="#i-moon"/></svg></button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <main class="inset">
+    <header class="header">
+      <button class="btn ghost icon" id="sideBtn" aria-label="显示或隐藏侧边栏" data-tip="侧边栏  Ctrl+B"><svg class="i"><use href="#i-panel"/></svg></button>
+      <span class="sep"></span>
+      <div class="crumbs"><span class="muted hide-sm">会话</span><span class="muted hide-sm">/</span><h1 class="title" id="title">协作台</h1></div>
+      <span class="badge" id="phase" hidden></span>
+      <button class="btn" id="pauseBtn" aria-pressed="false" hidden></button>
+      <button class="btn ghost icon" id="detailsBtn" aria-label="显示或隐藏详情面板" aria-pressed="true" data-tip="详情  Ctrl+I" hidden><svg class="i"><use href="#i-panel-right"/></svg></button>
+    </header>
+    <div class="workspace" id="workspace">
+    <div class="chat">
+    <div class="stream-wrap">
+      <section class="stream" id="stream" aria-live="polite"><div class="thread" id="thread"></div></section>
+      <button class="btn newpill" id="newPill" hidden>有新消息</button>
+    </div>
+    <footer class="composer" id="composer" hidden>
+      <form class="prompt" id="form">
+        <textarea id="text" rows="1" placeholder="插一句话，Claude 会在下一个检查点读到，并转给 GPT" aria-label="插话"></textarea>
+        <div class="prompt-bar">
+          <span class="hint"><span class="kbd">Enter</span> 发送　<span class="kbd">Shift+Enter</span> 换行</span>
+          <button class="btn primary icon" id="send" type="submit" aria-label="发送" data-tip="发送"><svg class="i"><use href="#i-up"/></svg></button>
+        </div>
+      </form>
+    </footer>
+    </div>
+    <aside class="details" id="details" aria-label="会话详情" hidden>
+    <section class="cards" id="cards">
+      <div class="details-head"><span>详情</span><button class="btn ghost icon" id="detailsClose" aria-label="收起详情面板" data-tip="收起"><svg class="i"><use href="#i-chev"/></svg></button></div>
+      <div class="card">
+        <div class="card-top"><span class="who"><span class="avatar claude" style="width:22px;height:22px;font-size:11px">C</span>Claude</span><span class="badge claude" id="claudeCount">0 条</span></div>
+        <div class="select-row"><select class="select" id="claudeModel" aria-label="Claude 模型"></select></div>
+        <div class="card-foot" id="claudePending">在应用里确认后生效</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span class="who"><span class="avatar gpt" style="width:22px;height:22px;font-size:11px">G</span>GPT</span><span class="badge gpt" id="gptCount">0 条</span></div>
+        <div class="select-row"><span class="role">讨论</span><select class="select" id="gptModel" aria-label="GPT 讨论模型"></select></div>
+        <div class="select-row"><span class="role">审查</span><select class="select" id="gptReviewModel" aria-label="GPT 审查模型"></select></div>
+        <div class="select-row"><span class="role">强度</span><select class="select" id="gptEffort" aria-label="GPT 推理强度"></select></div>
+        <div class="card-foot" id="gptFoot">下一次调用 GPT 时生效</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span>GPT 用量</span><span class="badge" id="usageCalls">0 次调用</span></div>
+        <div class="card-value" id="usageValue">0 tokens</div>
+        <div class="card-foot" id="usageFoot">每次 GPT 回复后累计，来自 Codex 的统计</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span>当前模式</span><span class="badge" id="decisionCount">0 次决策</span></div>
+        <div class="card-value" id="modeValue">未开始</div>
+        <div class="card-foot" id="modeReason">Claude 每个阶段都会先决定是否协作</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span>验证</span><span class="badge" id="verifyBadge">暂无</span></div>
+        <div class="card-value" id="verifyValue">0 / 0 通过</div>
+        <div class="card-foot" id="verifyFoot">Claude 跑的测试和检查</div>
+      </div>
+    </section>
+    </aside>
+    </div>
+  </main>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const CLAUDE_NAMES = { "claude-opus-5-5": "Opus 5.5", "claude-fable-5-1": "Fable 5.1", "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5" };
+const MODE_TEXT = { solo: "Claude 单干", consult: "和 GPT 讨论", delegate: "委派给 GPT", review: "请 GPT 审查" };
+const PHASE_TEXT = { start: "开始", solo: "单干中", consult: "讨论中", delegate: "委派中", review: "审查中", done: "已结束" };
+const EFFORT_TEXT = { low: "低", medium: "中", high: "高", xhigh: "极高" };
+let current = null, es = null, state = null, models = null, stick = true, stats = null, live = false;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const icon = (name, cls = "") => `<svg class="i ${cls}"><use href="#i-${name}"/></svg>`;
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function time(ts) { return ts ? ts.slice(11, 16) : ""; }
+function claudeName(m) { return CLAUDE_NAMES[m] || m || ""; }
+
+// ---------- theme ----------
+function storedTheme() { try { return localStorage.getItem("collab-theme"); } catch { return null; } }
+function applyTheme(t) {
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  const dark = t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  $("themeBtn").innerHTML = icon(dark ? "sun" : "moon");
+}
+$("themeBtn").onclick = () => {
+  const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark");
+  const next = dark ? "light" : "dark";
+  try { localStorage.setItem("collab-theme", next); } catch {}
+  applyTheme(next);
+};
+applyTheme(storedTheme());
+
+
+// ---------- toast (sonner-style) ----------
+function toast(text, kind = "good") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.innerHTML = `${icon(kind === "good" ? "check" : "alert")}<div>${esc(text)}</div>`;
+  $("toasts").appendChild(el);
+  setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 220); }, 2600);
+}
+
+// ---------- context menu (replaces the browser's) ----------
+let ctx = null;
+function closeCtx() { ctx?.remove(); ctx = null; }
+function openCtx(x, y, items) {
+  closeCtx();
+  ctx = document.createElement("div");
+  ctx.className = "ctx"; ctx.setAttribute("role", "menu");
+  ctx.innerHTML = items.map((it, i) => it === "-" ? "<hr>" :
+    `<button role="menuitem" data-i="${i}" ${it.disabled ? "disabled" : ""}>${icon(it.icon)}${esc(it.label)}${it.kbd ? `<span class="kbd">${esc(it.kbd)}</span>` : ""}</button>`).join("");
+  document.body.appendChild(ctx);
+  const r = ctx.getBoundingClientRect();
+  ctx.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
+  ctx.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+  ctx.querySelectorAll("button").forEach(b => b.onclick = () => { const it = items[+b.dataset.i]; closeCtx(); it.run(); });
+  ctx.querySelector("button:not(:disabled)")?.focus();
+}
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`已复制${what}`); } catch { toast("复制失败", "bad"); }
+}
+const inApp = new URLSearchParams(location.search).has("app");
+document.addEventListener("contextmenu", (e) => {
+  if (e.shiftKey && !inApp) return; // in a browser tab, Shift+right-click still gives the native menu
+  e.preventDefault();
+  const sel = String(getSelection() || "").trim();
+  const block = e.target.closest(".bubble, .panel, .tool");
+  const editable = e.target.closest("textarea, input");
+  const nav = e.target.closest(".nav-item");
+  const items = [];
+  if (nav) {
+    const sid = nav.dataset.id, s = sessionsCache.find(x => x.id === sid);
+    items.push({ label: "重命名", icon: "note", run: () => renameSession(sid) });
+    items.push({ label: "导出为 Markdown", icon: "file", run: () => exportSession(sid) });
+    items.push({ label: s?.archived ? "取消归档" : "归档", icon: "panel", run: () => archiveSession(sid, !s?.archived) });
+    items.push("-");
+  }
+  if (editable) {
+    items.push({ label: "粘贴", icon: "note", kbd: "Ctrl+V", run: async () => {
+      try { const t = await navigator.clipboard.readText(); editable.setRangeText(t, editable.selectionStart, editable.selectionEnd, "end"); autosize(); editable.focus(); }
+      catch { toast("无法读取剪贴板", "bad"); } } });
+  }
+  items.push({ label: "复制", icon: "copy", kbd: "Ctrl+C", disabled: !sel, run: () => copy(sel, "选中内容") });
+  if (block) items.push({ label: "复制这条内容", icon: "copy", run: () => copy(block.innerText.trim(), "这条内容") });
+  items.push("-");
+  if (state && !state.ended) items.push({ label: state.paused ? "继续" : "暂停", icon: state.paused ? "play" : "pause", run: () => $("pauseBtn").click() });
+  items.push({ label: "侧边栏", icon: "panel", kbd: "Ctrl+B", run: () => $("sideBtn").click() });
+  if (!$("detailsBtn").hidden) items.push({ label: detailsOpen() ? "收起详情" : "展开详情", icon: "panel-right", kbd: "Ctrl+I", run: () => $("detailsBtn").click() });
+  items.push({ label: "切换深浅色", icon: "moon", run: () => $("themeBtn").click() });
+  items.push({ label: notifyOn() ? "关闭提醒" : "开启提醒", icon: "alert", run: toggleNotify });
+  items.push({ label: "刷新", icon: "refresh", kbd: "F5", run: () => location.reload() });
+  openCtx(e.clientX, e.clientY, items);
+});
+document.addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target)) closeCtx(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeCtx();
+  if (e.ctrlKey && e.key.toLowerCase() === "b") { e.preventDefault(); $("sideBtn").click(); }
+  if (e.ctrlKey && e.key.toLowerCase() === "i" && !$("detailsBtn").hidden) { e.preventDefault(); $("detailsBtn").click(); }
+  if (inApp && e.ctrlKey && ["p", "s", "u", "f"].includes(e.key.toLowerCase())) e.preventDefault(); // no print/save/view-source in the app window
+});
+addEventListener("blur", closeCtx);
+addEventListener("resize", closeCtx);
+
+// ---------- spotlight cards ----------
+document.addEventListener("pointermove", (e) => {
+  const card = e.target.closest?.(".card");
+  if (!card) return;
+  const r = card.getBoundingClientRect();
+  card.style.setProperty("--mx", `${e.clientX - r.left}px`);
+  card.style.setProperty("--my", `${e.clientY - r.top}px`);
+});
+
+// ---------- count-up numbers ----------
+function countTo(el, n, fmt) {
+  const from = +(el.dataset.n || 0);
+  el.dataset.n = n;
+  if (!live || reduceMotion || from === n) { el.textContent = fmt(n); return; }
+  const t0 = performance.now(), dur = 450;
+  const step = (t) => { const k = Math.min(1, (t - t0) / dur); el.textContent = fmt(Math.round(from + (n - from) * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+// ---------- sidebar ----------
+const mobile = () => matchMedia("(max-width: 760px)").matches;
+$("sideBtn").onclick = () => $("shell").classList.toggle(mobile() ? "drawer" : "collapsed");
+$("scrim").onclick = () => $("shell").classList.remove("drawer", "details-drawer");
+
+// ---------- details panel (right) ----------
+// Desktop: open or collapsed, remembered per viewer. Phone: a drawer that starts closed.
+function detailsOpen() {
+  if (mobile()) return $("shell").classList.contains("details-drawer");
+  try { return localStorage.getItem("collab-details") !== "closed"; } catch { return true; }
+}
+function setDetails(open) {
+  if (mobile()) $("shell").classList.toggle("details-drawer", open);
+  else {
+    try { localStorage.setItem("collab-details", open ? "open" : "closed"); } catch {}
+    $("workspace").classList.toggle("details-off", !open);
+  }
+  $("detailsBtn").setAttribute("aria-pressed", open ? "true" : "false");
+}
+$("detailsBtn").onclick = () => setDetails(!detailsOpen());
+$("detailsClose").onclick = () => setDetails(false);
+setDetails(detailsOpen());
+
+// Minimal markdown: fences, headings, lists, inline code, bold, http links. Everything is escaped first.
+function md(src) {
+  const lines = String(src ?? "").replace(/\r/g, "").split("\n");
+  let html = "", list = null, para = [];
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, '<span class="ic">$1</span>')
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const flushPara = () => { if (para.length) { html += "<p>" + para.map(inline).join("<br>") + "</p>"; para = []; } };
+  // A numbered list split by paragraphs keeps its numbering (start=), instead of restarting at 1
+  const flushList = () => { if (list) { html += `<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ""}>` + list.items.map(i => `<li>${inline(i)}</li>`).join("") + `</${list.tag}>`; list = null; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^```/.test(l)) {
+      flushPara(); flushList();
+      // The panel shows conversation only: code blocks collapse to a marker (the full text stays in events.jsonl)
+      let n = 0;
+      while (++i < lines.length && !/^```/.test(lines[i])) n++;
+      html += `<p><span class="code-chip">${icon("terminal")}省略了一段代码（${n} 行）</span></p>`;
+      continue;
+    }
+    let m;
+    if ((m = l.match(/^#{1,6}\s+(.*)/))) { flushPara(); flushList(); html += `<h4>${inline(m[1])}</h4>`; continue; }
+    if ((m = l.match(/^\s*([-*]|\d+[.)])\s+(.*)/))) {
+      flushPara();
+      const tag = /\d/.test(m[1]) ? "ol" : "ul";
+      if (!list || list.tag !== tag) { flushList(); list = { tag, items: [], start: parseInt(m[1], 10) || 1 }; }
+      list.items.push(m[2]); continue;
+    }
+    if (!l.trim()) { flushPara(); flushList(); continue; }
+    flushList(); para.push(l);
+  }
+  flushPara(); flushList();
+  return html;
+}
+
+// ---------- rendering ----------
+function message(side, name, model, ts, body) {
+  const letter = { claude: "C", gpt: "G", user: "你" }[side];
+  return `<div class="msg ${side}"><span class="avatar ${side}" aria-hidden="true">${letter}</span><div class="msg-body">
+    <div class="meta"><b>${name}</b>${model ? `<span>${esc(model)}</span>` : ""}<span>${time(ts)}</span></div>
+    <div class="bubble">${body}</div></div></div>`;
+}
+
+function render(ev) {
+  const m = ev.meta || {};
+  const k = ev.kind, w = ev.who;
+  if (w === "claude" || w === "gpt") {
+    const name = w === "claude" ? "Claude" : "GPT";
+    const model = w === "claude" ? claudeName(m.model) : m.model;
+    if (k === "message") return message(w, name, model, ev.ts, `<div class="md">${md(ev.text)}</div>`);
+    if (k === "decision") {
+      const cls = m.mode === "solo" ? "claude" : "gpt";
+      return `<div class="decision"><span class="badge ${cls}"><span class="d"></span>${esc(m.label || MODE_TEXT[m.mode] || m.mode)}</span></div><div class="decision-reason">${esc(ev.text)}</div>`;
+    }
+    // GPT's process (thinking, commands, file edits) stays out of the conversation; the GPT card counts it
+    if (["reasoning", "gpt_command", "file_change", "status", "triage"].includes(k)) return "";
+    if (k === "delegate") return message(w, name, model, ev.ts,
+      `把子任务「${esc(m.name)}」交给 ${m.to === "claude" ? "Claude" : "GPT"} 去写，写完我来审。`);
+    if (k === "review_request") return message(w, name, model, ev.ts,
+      `${esc(ev.text)}${m.focus ? `<div class="muted" style="font-size:13px;margin-top:4px">重点：${esc(m.focus)}</div>` : ""}`);
+    if (k === "question") return questionCard(ev);
+    if (k === "review_findings") return findingsPanel(ev);
+    if (k === "note") return `<div class="activity"><div class="inline-note">${icon("note")}<span class="md">${md(ev.text)}</span></div></div>`;
+    if (k === "verify") {
+      const cls = { pass: "good", fail: "bad", skipped: "warn" }[m.result] || "";
+      const evidence = m.executed ? `<span>退出码 ${esc(m.exit_code ?? "未启动")} · ${esc(m.duration_s)} 秒${m.timed_out ? " · 已超时" : ""}</span>` : `<span>历史声明记录</span>`;
+      const output = m.output ? `<details class="more"><summary>脱敏输出摘要</summary><pre>${esc(m.output)}</pre></details>` : "";
+      return `<div class="activity"><div><div class="inline-note"><span class="badge ${cls}"><span class="d"></span>${{ pass: "验证通过", fail: "验证失败", skipped: "跳过验证" }[m.result] || esc(m.result)}</span>${evidence}${m.detail ? `<span>${esc(m.detail)}</span>` : ""}</div>${output}</div></div>`;
+    }
+    if (k === "summary") return `<div class="panel"><div class="panel-head"><span class="avatar ${w}" style="width:22px;height:22px;font-size:11px">${w === "claude" ? "C" : "G"}</span>${name} 的总结<span class="muted">${time(ev.ts)}</span></div><div class="panel-body md">${md(ev.text)}</div></div>`;
+    return message(w, name, model, ev.ts, `<div class="md">${md(ev.text)}</div>`);
+  }
+  if (w === "user") {
+    if (k === "answer") return "";  // shown on its question card
+    if (k === "message") return message("user", "你", "", ev.ts, `<div class="md">${md(ev.text)}</div>`);
+    return `<div class="system">${esc(ev.text)}</div>`;
+  }
+  if (["gpt_unavailable", "peer_unavailable"].includes(k)) return `<div class="alert bad">${icon("alert")}<div>${esc(ev.text)}</div></div>`;
+  if (["warning", "delegate_failed", "merge_refused"].includes(k)) return `<div class="alert warn">${icon("alert")}<div>${esc(ev.text)}</div></div>`;
+  if (k === "session" && m.roles) return `<div class="system">${esc(ev.text)} · ${m.roles.leader === "gpt" ? "GPT 主导，Claude 协作" : "Claude 主导，GPT 协作"}</div>`;
+  if (k === "diff") {
+    const files = (ev.text.match(/(\d+) files? changed/) || [])[1];
+    return `<div class="system">${files ? `协作者写完了，改了 ${files} 个文件，等待审查` : "协作者写完了，没有改动"}</div>`;
+  }
+  return `<div class="system">${esc(ev.text)}</div>`;
+}
+
+// ---------- questions: the user picks in the panel ----------
+function questionCard(ev) {
+  const m = ev.meta || {};
+  return `<div class="panel ask" data-qid="${esc(m.qid)}"><div class="panel-head">${icon("alert")}等你决定</div>
+    <div class="panel-body"><div class="md">${md(ev.text)}</div>
+      <div class="ask-opts">${(m.options || []).map(o => `<button class="btn q-opt" type="button">${esc(o)}</button>`).join("")}</div>
+      <form class="ask-other"><input class="input" placeholder="其他想法，直接写" aria-label="其他回答"><button class="btn" type="submit">发送</button></form>
+      <div class="ask-done" hidden></div></div></div>`;
+}
+function markAnswered(qid, text) {
+  const card = thread.querySelector(`.ask[data-qid="${CSS.escape(qid)}"]`);
+  if (!card) return;
+  card.classList.add("answered");
+  card.querySelectorAll("button, input").forEach(b => { b.disabled = true; if (b.classList.contains("q-opt") && b.textContent === text) b.classList.add("chosen"); });
+  card.querySelector(".panel-head").innerHTML = `${icon("check", "ok")}你已决定`;
+  const done = card.querySelector(".ask-done");
+  done.hidden = false; done.textContent = `你选了：${text}`;
+}
+async function answer(card, text) {
+  if (!text.trim() || card.classList.contains("answered")) return;
+  const controls = card.querySelectorAll("button, input");
+  controls.forEach(b => b.disabled = true);
+  const ok = await post("answer", text.trim(), card.dataset.qid).catch(() => { toast("发送失败：连不上协作台服务，再点一次试试", "bad"); return false; });
+  if (!ok && !card.classList.contains("answered")) controls.forEach(b => b.disabled = false);
+}
+$("thread").addEventListener("click", (e) => {
+  const b = e.target.closest(".q-opt");
+  if (b) answer(b.closest(".ask"), b.textContent);
+});
+$("thread").addEventListener("submit", (e) => {
+  if (!e.target.matches(".ask-other")) return;
+  e.preventDefault();
+  answer(e.target.closest(".ask"), e.target.querySelector("input").value);
+});
+
+// ---------- review checklist ----------
+const SEV = { critical: ["bad", "严重"], major: ["warn", "重要"], minor: ["", "次要"] };
+const VERDICT = { fix: ["warn", "要修"], fixed: ["good", "已修"], reject: ["", "驳回"], user: ["claude", "等你定"] };
+function findingsPanel(ev) {
+  const m = ev.meta || {};
+  const items = m.items || [];
+  const rows = items.map(f => `<li class="finding" data-fid="${esc(f.id)}">
+      <div class="f-top"><span class="badge ${SEV[f.severity]?.[0] || ""}">${SEV[f.severity]?.[1] || esc(f.severity)}</span>
+        <span class="f-title">${esc(f.title)}</span><span class="badge f-status">待处理</span></div>
+      <div class="f-where">${esc(f.id)}${f.file ? `　${esc(f.file)}${f.line ? ":" + f.line : ""}` : ""}</div>
+      ${f.scenario || f.fix ? `<details class="more"><summary>场景和建议</summary>${f.scenario ? `<p>场景：${esc(f.scenario)}</p>` : ""}${f.fix ? `<p>建议：${esc(f.fix)}</p>` : ""}</details>` : ""}
+      <div class="f-note" hidden></div></li>`).join("");
+  return `<div class="panel findings"><div class="panel-head">${icon("check")}${ev.who === "claude" ? "Claude" : "GPT"} 审查清单<span class="muted">第 ${m.round} 轮，${items.length} 条</span></div>
+    <div class="panel-body">${items.length ? `<ol class="f-list">${rows}</ol>` : `<div class="muted">没有发现问题</div>`}</div></div>`;
+}
+function setFinding(fid, cls, label, note) {
+  thread.querySelectorAll(`.finding[data-fid="${CSS.escape(fid)}"]`).forEach(row => {
+    const s = row.querySelector(".f-status");
+    s.className = `badge f-status ${cls}`; s.textContent = label;
+    if (note) { const n = row.querySelector(".f-note"); n.hidden = false; n.textContent = note; }
+  });
+}
+// ---------- attention: tell the user when something needs them while the window is in the background ----------
+let unseen = 0;
+const notifyOn = () => { try { return localStorage.getItem("collab-notify") !== "off"; } catch { return true; } };
+function attentionFor(ev) {
+  const m = ev.meta || {};
+  if (ev.kind === "question") return ["等你决定", ev.text];
+  if (ev.kind === "summary") return ["协作结束", `${ev.who === "gpt" ? "GPT" : "Claude"} 写好了总结`];
+  if (["gpt_unavailable", "peer_unavailable"].includes(ev.kind)) return ["协作者不可用", ev.text];
+  if (ev.kind === "status" && m.state === "done") return [`${ev.who === "claude" ? "Claude" : "GPT"} 回复了`, ev.text.replace(/中$/, "完成")];
+  return null;
+}
+function attention(ev) {
+  const hit = live && notifyOn() && !document.hasFocus() && attentionFor(ev);
+  if (!hit) return;
+  unseen++;
+  if (state) applyState(state);  // refreshes the "(n)" title badge
+  if (window.pywebview?.api?.attention) window.pywebview.api.attention();
+  else if ("Notification" in window && Notification.permission === "granted")
+    new Notification(hit[0], { body: String(hit[1]).slice(0, 120), icon: "/assets/app.png" });
+}
+addEventListener("focus", () => {
+  if (!unseen) return;
+  unseen = 0;
+  if (state) applyState(state);
+});
+function toggleNotify() {
+  const on = !notifyOn();
+  try { localStorage.setItem("collab-notify", on ? "on" : "off"); } catch {}
+  if (on && !inApp && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  toast(on ? "已开启提醒：窗口不在前台时，GPT 回复、等你决定、协作结束会提醒你" : "已关闭提醒", on ? "good" : "warn");
+}
+
+// Events that update something already on screen instead of adding a line
+function update(ev) {
+  const m = ev.meta || {};
+  if (ev.kind === "answer") {
+    markAnswered(m.qid, ev.text);
+    if (m.finding) setFinding(m.finding, "claude", "你已定", `你选了：${ev.text}`);
+  }
+  if (ev.kind === "triage") { const [cls, label] = VERDICT[m.verdict] || ["", m.verdict]; setFinding(m.finding, cls, label, ev.text); }
+  if (ev.kind === "review_findings") for (const r of m.recheck || [])
+    setFinding(r.id, r.ok ? "good" : "bad", r.ok ? "复查通过" : "复查未通过", r.note);
+}
+
+// ---------- stats cards ----------
+function resetStats() { stats = { claude: 0, gpt: 0, cmds: 0, decisions: 0, mode: null, reason: "", pass: 0, fail: 0, lastVerify: "", calls: 0, input: 0, cached: 0, output: 0 }; }
+function track(ev) {
+  const m = ev.meta || {};
+  if (ev.kind === "message" && (ev.who === "claude" || ev.who === "gpt")) stats[ev.who]++;
+  if (ev.kind === "gpt_command") stats.cmds++;
+  if (ev.who === "gpt" && ev.kind === "status" && m.state === "done" && m.usage) {
+    stats.calls++;
+    stats.input += m.usage.input_tokens || 0;
+    stats.cached += m.usage.cached_input_tokens || 0;
+    stats.output += (m.usage.output_tokens || 0) + (m.usage.reasoning_output_tokens || 0);
+  }
+  if (ev.kind === "decision") { stats.decisions++; stats.mode = m.mode; stats.reason = ev.text; }
+  if (ev.kind === "verify") { if (m.result === "pass") stats.pass++; if (m.result === "fail") stats.fail++; stats.lastVerify = m.detail || ev.text; }
+}
+const tokens = (n) => n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1) + " 万" : String(n);
+function paintStats() {
+  countTo($("claudeCount"), stats.claude, n => `${n} 条`);
+  countTo($("gptCount"), stats.gpt, n => `${n} 条`);
+  $("gptFoot").textContent = stats.cmds ? `跑了 ${stats.cmds} 条命令；换模型下一次调用生效` : "下一次调用 GPT 时生效";
+  countTo($("decisionCount"), stats.decisions, n => `${n} 次决策`);
+  countTo($("usageCalls"), stats.calls, n => `${n} 次调用`);
+  $("usageValue").textContent = tokens(stats.input + stats.output) + " tokens";
+  $("usageFoot").textContent = stats.calls
+    ? `输入 ${tokens(stats.input)}（其中缓存 ${tokens(stats.cached)}），输出 ${tokens(stats.output)}`
+    : "每次 GPT 回复后累计，来自 Codex 的统计";
+  $("modeValue").textContent = stats.mode ? MODE_TEXT[stats.mode] : "未开始";
+  $("modeReason").textContent = stats.reason || "Claude 每个阶段都会先决定是否协作";
+  const total = stats.pass + stats.fail;
+  $("verifyValue").textContent = `${stats.pass} / ${total} 通过`;
+  const vb = $("verifyBadge");
+  vb.className = "badge " + (!total ? "" : stats.fail && !stats.pass ? "bad" : stats.fail ? "warn" : "good");
+  vb.textContent = !total ? "暂无" : stats.fail ? `${stats.fail} 次失败` : "全部通过";
+  $("verifyFoot").textContent = stats.lastVerify || "Claude 跑的测试和检查";
+}
+
+// ---------- stream ----------
+const stream = $("stream"), thread = $("thread");
+function nearBottom() { return stream.scrollHeight - stream.scrollTop - stream.clientHeight < 80; }
+stream.addEventListener("scroll", () => { stick = nearBottom(); if (stick) $("newPill").hidden = true; });
+$("newPill").onclick = () => { stream.scrollTop = stream.scrollHeight; };
+
+function append(html) {
+  if (!html) return;
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  if (live && !reduceMotion) [...tpl.content.children].forEach(c => c.classList.add("enter"));
+  $("skeleton")?.remove();
+  thread.insertBefore(tpl.content, $("typingRow") || null);
+  if (stick) stream.scrollTop = stream.scrollHeight; else $("newPill").hidden = false;
+}
+
+function showTyping(labels) {
+  let el = $("typingRow");
+  if (!labels.length) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "typingRow"; el.className = "activity gpt";
+    thread.appendChild(el);
+  }
+  el.innerHTML = `<div class="typing"><span class="dots"><i></i><i></i><i></i></span>${esc(labels.join("，"))}</div>`;
+  if (stick) stream.scrollTop = stream.scrollHeight;
+}
+
+function applyState(st) {
+  state = st;
+  $("title").textContent = st.title;
+  document.title = (unseen ? `(${unseen}) ` : "") + st.title + " · Claude-GPT 协作台";
+  const busy = st.busy || [];
+  const phase = $("phase");
+  phase.hidden = false;
+  phase.className = "badge " + (st.paused ? "warn" : busy.length ? "gpt pulse" : st.ended ? "" : "claude");
+  const label = esc(st.paused ? "已暂停" : busy.length ? "GPT 工作中" : (PHASE_TEXT[st.phase] || st.phase));
+  phase.innerHTML = `<span class="d"></span>${busy.length && !st.paused ? `<span class="shiny">${label}</span>` : label}`;
+  const pb = $("pauseBtn");
+  pb.hidden = st.ended;
+  pb.setAttribute("aria-pressed", st.paused ? "true" : "false");
+  pb.innerHTML = st.paused ? `${icon("play")}继续` : `${icon("pause")}暂停`;
+  $("composer").hidden = st.ended;
+  $("details").hidden = false;
+  $("detailsBtn").hidden = false;
+  fillModels();
+  const req = st.claude_model_request;
+  $("claudePending").textContent = req ? `等 Claude 切换到 ${claudeName(req)}` : st.initiator === "gpt" ? "下一次调用 Claude 时生效" : "换模型需要你在应用里确认";
+  $("claudePending").style.color = req ? "var(--warn)" : "";
+  showTyping(busy);
+}
+
+function fillModels() {
+  if (!models || !state) return;
+  const opts = (sel, list, cur, fmt, extra) => {
+    const items = [...list]; if (cur && !items.includes(cur)) items.unshift(cur);
+    sel.innerHTML = (extra ? `<option value="">${extra}</option>` : "") + items.map(v => `<option value="${esc(v)}">${esc(fmt ? fmt(v) : v)}</option>`).join("");
+    sel.value = cur || "";
+  };
+  opts($("gptModel"), models.gpt, state.gpt_model, null, `默认${models.gpt_default ? "（" + models.gpt_default + "）" : ""}`);
+  opts($("gptReviewModel"), models.gpt, state.gpt_review_model, null, `默认${models.gpt_default ? "（" + models.gpt_default + "）" : ""}`);
+  opts($("gptEffort"), models.efforts, state.gpt_effort, v => EFFORT_TEXT[v] || v, "默认");
+  opts($("claudeModel"), models.claude, state.claude_model_request || state.claude_model, claudeName, state.claude_model ? null : "未记录");
+}
+
+async function post(kind, text = "", value = null) {
+  const r = await fetch(`/api/sessions/${encodeURIComponent(current)}/inbox`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, text, value }) });
+  if (!r.ok) { toast("发送失败：" + ((await r.json().catch(() => ({}))).error || r.status), "bad"); return false; }
+  return true;
+}
+$("gptModel").onchange = async (e) => { if (await post("set_gpt_model", "", e.target.value)) toast(`讨论将使用 ${e.target.value || "默认模型"}，下一次调用生效`); };
+$("gptReviewModel").onchange = async (e) => { if (await post("set_gpt_review_model", "", e.target.value)) toast(`审查将使用 ${e.target.value || "默认模型"}，下一次审查生效`); };
+$("gptEffort").onchange = async (e) => { if (await post("set_gpt_effort", "", e.target.value)) toast(`GPT 推理强度：${EFFORT_TEXT[e.target.value] || "默认"}`); };
+$("claudeModel").onchange = async (e) => { if (e.target.value && await post("set_claude_model", "", e.target.value)) toast(`已请求切换到 ${claudeName(e.target.value)}，Claude 会在下一个检查点处理`, "warn"); };
+$("pauseBtn").onclick = async () => { const p = state?.paused; if (await post(p ? "resume" : "pause")) toast(p ? "已继续" : "已暂停：Claude 会在下一个检查点停下", p ? "good" : "warn"); };
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  const t = $("text").value.trim(); if (!t) return;
+  $("send").disabled = true;
+  const ok = await post("message", t);
+  $("send").disabled = false;
+  if (ok) { toast("已发送，Claude 会在下一个检查点读到"); $("text").value = ""; autosize(); }
+};
+function autosize() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px"; t.style.overflowY = t.scrollHeight > 160 ? "auto" : "hidden"; }
+$("text").addEventListener("input", autosize);
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
+
+function setConn(ok) { $("conn").classList.toggle("off", !ok); $("conn").lastElementChild.textContent = ok ? "已连接" : "连接中断，正在重连"; }
+
+function open(sid) {
+  if (es) es.close();
+  current = sid; state = null; stick = true;
+  live = false;
+  thread.innerHTML = `<div id="skeleton" style="display:flex;flex-direction:column;gap:16px">
+    <div class="sk-row"><div class="skeleton" style="width:30px;height:30px;border-radius:50%"></div><div class="skeleton" style="width:52%;height:64px"></div></div>
+    <div class="sk-row r"><div class="skeleton" style="width:30px;height:30px;border-radius:50%"></div><div class="skeleton" style="width:44%;height:88px"></div></div>
+    <div class="sk-row"><div class="skeleton" style="width:30px;height:30px;border-radius:50%"></div><div class="skeleton" style="width:36%;height:48px"></div></div></div>`;
+  resetStats(); paintStats();
+  markSeen(sid);
+  location.hash = "#/" + encodeURIComponent(sid);
+  highlight();
+  $("shell").classList.remove("drawer");
+  es = new EventSource(`/api/sessions/${encodeURIComponent(sid)}/events`);
+  es.onopen = () => setConn(true);
+  es.onerror = () => setConn(false);
+  es.addEventListener("ev", (e) => { const ev = JSON.parse(e.data); track(ev); paintStats(); append(render(ev)); update(ev); attention(ev); });
+  es.addEventListener("state", (e) => { applyState(JSON.parse(e.data)); $("skeleton")?.remove(); live = true; });
+}
+
+let sessionsCache = [], firstLoad = true;
+// Sessions the viewer has opened. Collaborations that ran while the window was closed show as new.
+function seenSet() { try { return new Set(JSON.parse(localStorage.getItem("collab-seen") || "[]")); } catch { return new Set(); } }
+function markSeen(sid) {
+  const s = seenSet(); if (s.has(sid)) return;
+  s.add(sid);
+  try { localStorage.setItem("collab-seen", JSON.stringify([...s].slice(-500))); } catch {}
+  document.querySelector(`.nav-item[data-id="${CSS.escape(sid)}"] .new`)?.remove();
+}
+// Sidebar list: search filters by title; archived sessions sit in a collapsed group at the bottom.
+function paintSessions() {
+  if ($("sessions").querySelector(".rename")) return;  // don't clobber an inline rename in progress
+  const q = $("search").value.trim().toLowerCase();
+  const seen = seenSet();
+  const item = (s) => {
+    const [cls, label] = sessionStatus(s);
+    const isNew = !seen.has(s.id) && s.id !== current && !s.archived;
+    return `<button class="nav-item" data-id="${esc(s.id)}"><span class="dot ${cls}"></span><span><span class="t">${esc(s.title)}${isNew ? '<span class="badge new">新</span>' : ""}</span><span class="m">${esc((s.created || "").slice(5, 16).replace("T", " "))}，${label}</span></span></button>`;
+  };
+  const shown = sessionsCache.filter(s => !q || (s.title || "").toLowerCase().includes(q));
+  const active = shown.filter(s => !s.archived), archived = shown.filter(s => s.archived);
+  const wasOpen = $("sessions").querySelector(".archived")?.open || (q && archived.length > 0);
+  $("sessions").innerHTML = (active.map(item).join("") ||
+    `<div class="muted" style="padding:4px 8px;font-size:13px">${q ? "没有匹配的会话" : "还没有会话"}</div>`) +
+    (archived.length ? `<details class="archived"${wasOpen ? " open" : ""}><summary>已归档（${archived.length}）</summary>${archived.map(item).join("")}</details>` : "");
+  document.querySelectorAll(".nav-item").forEach(b => b.onclick = () => open(b.dataset.id));
+  highlight();
+}
+$("search").addEventListener("input", paintSessions);
+
+async function setMeta(sid, body) {
+  const r = await fetch(`/api/sessions/${encodeURIComponent(sid)}/meta`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { toast("没改成：" + (data.error || r.status), "bad"); return null; }
+  const s = sessionsCache.find(x => x.id === sid);
+  if (s) Object.assign(s, { title: data.title, archived: data.archived });
+  if (sid === current && state) { state.title = data.title; applyState(state); }
+  paintSessions();
+  return data;
+}
+function renameSession(sid) {
+  const btn = document.querySelector(`.nav-item[data-id="${CSS.escape(sid)}"]`);
+  const s = sessionsCache.find(x => x.id === sid);
+  if (!btn || !s) return;
+  const t = btn.querySelector(".t");
+  t.innerHTML = `<input class="input rename" value="${esc(s.title)}" aria-label="新标题">`;
+  const input = t.querySelector("input");
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true;
+    const v = input.value.trim();
+    input.remove();
+    if (save && v && v !== s.title) { if (await setMeta(sid, { title: v })) toast("已重命名", "good"); }
+    else paintSessions();
+  };
+  input.addEventListener("click", (e) => e.stopPropagation());
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(true));
+  input.focus(); input.select();
+}
+async function archiveSession(sid, archived) {
+  if (await setMeta(sid, { archived })) toast(archived ? "已归档，在左侧底部“已归档”里能找到" : "已取消归档", "good");
+}
+async function exportSession(sid) {
+  if (window.pywebview?.api?.save_export) {
+    const path = await window.pywebview.api.save_export(sid).catch(() => null);
+    if (path) toast("已导出到 " + path, "good");
+    return;
+  }
+  const a = Object.assign(document.createElement("a"), { href: `/api/sessions/${encodeURIComponent(sid)}/export.md`, download: "" });
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function highlight() {
+  document.querySelectorAll(".nav-item").forEach(b => b.setAttribute("aria-current", b.dataset.id === current ? "true" : "false"));
+}
+function sessionStatus(s) {
+  if (s.ended) return ["", "已结束"];
+  if (s.busy?.length) return ["live", "协作者工作中"];
+  if (s.paused) return ["paused", "已暂停"];
+  return ["active", "进行中"];
+}
+async function loadSessions() {
+  const list = await fetch("/api/sessions").then(r => r.json()).catch(() => null);
+  if (!list) return;
+  if (JSON.stringify(list) !== JSON.stringify(sessionsCache)) {
+    const known = new Set(sessionsCache.map(s => s.id));
+    const added = firstLoad ? [] : list.filter(s => !known.has(s.id));
+    sessionsCache = list;
+    paintSessions();
+    // A collaboration that starts while the window is open takes over the view.
+    if (added.length) { open(added[0].id); toast(`新的协作：${added[0].title}`); }
+    else if (firstLoad) {
+      const seen = seenSet();
+      const unseen = list.filter(s => !seen.has(s.id)).length;
+      if (unseen > 1) toast(`有 ${unseen} 个没看过的协作，左侧标着“新”`);
+    }
+  }
+  firstLoad = false;
+  if (!current) {
+    const fromHash = decodeURIComponent(location.hash.replace(/^#\//, ""));
+    const pick = list.find(s => s.id === fromHash) || list[0];
+    if (pick) open(pick.id);
+    else thread.innerHTML = `<div class="hero"><img class="logo" src="/assets/app.png" alt="" onerror="this.remove()"><h2>让 Claude 和 GPT 一起干活</h2><p>在 Claude Code 里说“用协作台和 GPT 一起做……”，他们的讨论、分工和审查会实时出现在这里。</p><div class="steps"><span class="badge claude"><span class="d"></span>讨论</span><span class="badge gpt"><span class="d"></span>委派</span><span class="badge"><span class="d"></span>审查</span></div></div>`;
+  }
+}
+window.addEventListener("hashchange", () => {
+  const sid = decodeURIComponent(location.hash.replace(/^#\//, ""));
+  if (sid && sid !== current && sessionsCache.some(s => s.id === sid)) open(sid);
+});
+
+fetch("/api/models").then(r => r.json()).then(m => { models = m; fillModels(); });
+loadSessions();
+setInterval(loadSessions, 4000);
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="56" fill="#18181B"/>
+  <!-- Claude: speech bubble, tail to the lower left -->
+  <path d="M60 52h84a24 24 0 0 1 24 24v44a24 24 0 0 1-24 24H92l-30 24v-24a26 26 0 0 1-26-24V76a24 24 0 0 1 24-24z" fill="#D97757"/>
+  <!-- GPT: speech bubble, tail to the lower right; a background-coloured outline cuts it free of Claude's -->
+  <path d="M116 100h80a24 24 0 0 1 24 24v44a24 24 0 0 1-24 24v24l-30-24h-50a24 24 0 0 1-24-24v-44a24 24 0 0 1 24-24z" fill="#10A37F" stroke="#18181B" stroke-width="12" stroke-linejoin="round"/>
+</svg>
